@@ -9,5 +9,6 @@ export const API_PATHS = {
     JOIN: (roomCode) => `/api/sessions/${roomCode}/join`,
     START: (roomCode) => `/api/sessions/${roomCode}/start`,
     END: (roomCode) => `/api/sessions/${roomCode}/end`,
+    MESSAGES: (roomCode) => `/api/sessions/${roomCode}/messages`,
   },
 };

@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
   LuArrowLeft,
-  LuCode,
   LuCopy,
-  LuMessageSquare,
   LuPlay,
   LuSquare,
   LuUsers,
@@ -13,7 +11,10 @@ import {
 } from 'react-icons/lu';
 import ThemeToggle from '../../components/ThemeToggle';
 import CharAvatar from '../../components/Cards/CharAvatar';
+import SharedCodeEditor from '../../components/Editor/SharedCodeEditor';
+import SessionChatPanel from '../../components/Chat/SessionChatPanel';
 import { useUser } from '../../context/UserContext';
+import { createAuthenticatedSocket } from '../../lib/socket';
 import axiosInstance from '../../utils/axiosInstance';
 import { API_PATHS } from '../../utils/apiPaths';
 
@@ -30,8 +31,23 @@ export default function SessionRoom() {
 
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [errorState, setErrorState] = useState(null); // { code, message }
+  const [errorState, setErrorState] = useState(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const [code, setCode] = useState('');
+  const [language, setLanguage] = useState('javascript');
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [onlineParticipants, setOnlineParticipants] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+
+  const socketRef = useRef(null);
+  const isRemoteUpdateRef = useRef(false);
+  const latestCodeRef = useRef('');
+
+  useEffect(() => {
+    latestCodeRef.current = code;
+  }, [code]);
 
   const loadSession = useCallback(async () => {
     try {
@@ -47,18 +63,20 @@ export default function SessionRoom() {
       }
 
       setSession(loadedSession);
+      setCode(loadedSession?.code_content || '');
+      setLanguage(loadedSession?.language || 'javascript');
     } catch (err) {
       const status = err.response?.status;
-      const code = err.response?.data?.code;
+      const codeErr = err.response?.data?.code;
       const message = err.response?.data?.message;
 
-      if (status === 404 || code === 'NOT_FOUND') {
+      if (status === 404 || codeErr === 'NOT_FOUND') {
         setErrorState({
           code: 'NOT_FOUND',
           title: 'Session Not Found',
           message: 'This room code does not exist or may have been deleted.',
         });
-      } else if (status === 409 || code === 'ROOM_FULL') {
+      } else if (status === 409 || codeErr === 'ROOM_FULL') {
         setErrorState({
           code: 'ROOM_FULL',
           title: 'Session Room Is Full',
@@ -66,7 +84,7 @@ export default function SessionRoom() {
         });
       } else {
         setErrorState({
-          code: code || 'ACCESS_DENIED',
+          code: codeErr || 'ACCESS_DENIED',
           title: 'Unable to Enter Session',
           message: message || 'You do not have permission to access this room.',
         });
@@ -79,6 +97,172 @@ export default function SessionRoom() {
   useEffect(() => {
     loadSession();
   }, [loadSession]);
+
+  // Hydrate persisted chat history on join / refresh
+  useEffect(() => {
+    if (!session?.room_code) return;
+
+    let active = true;
+    const loadMessages = async () => {
+      try {
+        setLoadingMessages(true);
+        const res = await axiosInstance.get(API_PATHS.SESSIONS.MESSAGES(session.room_code));
+        if (!active) return;
+        const fetched = res.data?.messages || [];
+        setMessages((prev) => {
+          const map = new Map();
+          for (const m of fetched) map.set(m.id, m);
+          for (const m of prev) map.set(m.id, m);
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(a.created_at) - new Date(b.created_at)
+          );
+        });
+      } catch {
+        // Ignore silent history fetch errors if unauthorized
+      } finally {
+        if (active) setLoadingMessages(false);
+      }
+    };
+
+    loadMessages();
+    return () => {
+      active = false;
+    };
+  }, [session?.room_code]);
+
+  // Connect Socket.io for real-time code & language sync once session is loaded
+  useEffect(() => {
+    if (!session?.room_code) return;
+
+    let active = true;
+    let socketInstance = null;
+
+    const connectSocket = async () => {
+      socketInstance = await createAuthenticatedSocket();
+      if (!active) {
+        socketInstance.disconnect();
+        return;
+      }
+
+      socketRef.current = socketInstance;
+
+      socketInstance.on('connect', () => {
+        setSocketConnected(true);
+        socketInstance.emit('join-session', { roomCode: session.room_code });
+      });
+
+      socketInstance.on('disconnect', () => {
+        setSocketConnected(false);
+      });
+
+      socketInstance.on('sync-initial-state', (payload) => {
+        if (typeof payload?.code === 'string' && payload.code !== latestCodeRef.current) {
+          isRemoteUpdateRef.current = true;
+          setCode(payload.code);
+        }
+        if (payload?.language) {
+          setLanguage(payload.language);
+        }
+        if (Array.isArray(payload?.participants)) {
+          setOnlineParticipants(payload.participants);
+        }
+      });
+
+      socketInstance.on('code-change', ({ code: remoteCode }) => {
+        if (typeof remoteCode === 'string' && remoteCode !== latestCodeRef.current) {
+          isRemoteUpdateRef.current = true;
+          setCode(remoteCode);
+        }
+      });
+
+      socketInstance.on('language-change', ({ language: remoteLang }) => {
+        if (remoteLang) {
+          setLanguage(remoteLang);
+          toast(`Language switched to ${remoteLang}`, { icon: '💻' });
+        }
+      });
+
+      socketInstance.on('participant-joined', ({ user: joinedUser, participants }) => {
+        if (Array.isArray(participants)) {
+          setOnlineParticipants(participants);
+        }
+        if (joinedUser?.id && joinedUser.id !== user?.id) {
+          toast.success(`${joinedUser.full_name} joined the room`);
+          // Re-fetch session metadata in case student just joined
+          axiosInstance
+            .get(API_PATHS.SESSIONS.BY_CODE(session.room_code))
+            .then((res) => {
+              if (res.data?.session) setSession(res.data.session);
+            })
+            .catch(() => {});
+        }
+      });
+
+      socketInstance.on('participant-left', ({ user: leftUser, participants }) => {
+        if (Array.isArray(participants)) {
+          setOnlineParticipants(participants);
+        }
+        if (leftUser?.id && leftUser.id !== user?.id) {
+          toast(`${leftUser.full_name} left the room`);
+        }
+      });
+
+      socketInstance.on('session-error', ({ message }) => {
+        if (message) toast.error(message);
+      });
+
+      socketInstance.on('receive-message', ({ message }) => {
+        if (!message?.id) return;
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === message.id)) return prev;
+          return [...prev, message];
+        });
+      });
+
+      socketInstance.connect();
+    };
+
+    connectSocket();
+
+    return () => {
+      active = false;
+      if (socketInstance) {
+        socketInstance.emit('leave-session', { roomCode: session.room_code });
+        socketInstance.disconnect();
+      }
+      socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [session?.room_code, user?.id]);
+
+  const handleLocalCodeChange = (nextCode) => {
+    setCode(nextCode);
+    if (socketRef.current?.connected && session?.room_code) {
+      socketRef.current.emit('code-change', {
+        roomCode: session.room_code,
+        code: nextCode,
+      });
+    }
+  };
+
+  const handleLocalLanguageChange = (nextLanguage) => {
+    setLanguage(nextLanguage);
+    if (socketRef.current?.connected && session?.room_code) {
+      socketRef.current.emit('language-change', {
+        roomCode: session.room_code,
+        language: nextLanguage,
+      });
+    }
+  };
+
+  const handleSendMessage = (content) => {
+    if (socketRef.current?.connected && session?.room_code) {
+      socketRef.current.emit('send-message', {
+        roomCode: session.room_code,
+        content,
+      });
+    }
+  };
 
   const handleCopyInvite = async () => {
     const inviteLink = `${window.location.origin}/session/${session.room_code}`;
@@ -149,6 +333,7 @@ export default function SessionRoom() {
   }
 
   const isMentor = user?.id === session?.mentor_id;
+  const onlineIds = new Set(onlineParticipants.map((p) => p.id));
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -179,7 +364,7 @@ export default function SessionRoom() {
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Room: <span className="font-mono">{session?.room_code}</span> · Language:{' '}
-              <span className="capitalize">{session?.language}</span>
+              <span className="capitalize">{language}</span>
             </p>
           </div>
         </div>
@@ -224,31 +409,20 @@ export default function SessionRoom() {
         </div>
       </header>
 
-      {/* Main Workspace Shell */}
+      {/* Main Workspace */}
       <div className="flex-1 p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Editor Placeholder (Phase 4) */}
-        <section className="lg:col-span-8 card flex flex-col justify-between min-h-[420px]">
-          <div className="flex items-center justify-between border-b border-gray-200/70 dark:border-slate-800 pb-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-              <LuCode className="text-[#875cf5] text-lg" />
-              <span>Shared Code Editor</span>
-            </div>
-            <span className="text-xs px-2.5 py-1 rounded bg-slate-100 dark:bg-[#252532] text-slate-600 dark:text-slate-300 capitalize">
-              {session?.language}
-            </span>
-          </div>
-
-          <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
-            <LuCode className="text-4xl text-[#875cf5] mb-3" />
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Monaco Real-Time Editor (Phase 4)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mt-1">
-              Session room is connected and access-verified. Live collaborative code editing via
-              Socket.io will render here next.
-            </p>
-          </div>
-        </section>
+        {/* Shared Monaco Code Editor */}
+        <div className="lg:col-span-8">
+          <SharedCodeEditor
+            code={code}
+            language={language}
+            isRemoteUpdateRef={isRemoteUpdateRef}
+            onCodeChange={handleLocalCodeChange}
+            onLanguageChange={handleLocalLanguageChange}
+            readOnly={session?.status === 'ended'}
+            socketConnected={socketConnected}
+          />
+        </div>
 
         {/* Right Sidebar: Participants + Video + Chat Shells */}
         <aside className="lg:col-span-4 space-y-5">
@@ -263,11 +437,13 @@ export default function SessionRoom() {
               <ParticipantRow
                 name={session?.mentor?.full_name || 'Mentor'}
                 role="mentor"
+                online={onlineIds.has(session?.mentor_id)}
               />
               {session?.student ? (
                 <ParticipantRow
                   name={session.student.full_name}
                   role="student"
+                  online={onlineIds.has(session?.student_id)}
                 />
               ) : (
                 <div className="p-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 text-center">
@@ -288,27 +464,34 @@ export default function SessionRoom() {
             </p>
           </div>
 
-          {/* Chat Placeholder (Phase 5) */}
-          <div className="card text-center py-8 space-y-2">
-            <LuMessageSquare className="text-3xl text-[#875cf5] mx-auto" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Session Chat (Phase 5)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Real-time session messages will appear here.
-            </p>
-          </div>
+          {/* Session Chat Panel */}
+          <SessionChatPanel
+            messages={messages}
+            currentUserId={user?.id}
+            onSendMessage={handleSendMessage}
+            loadingHistory={loadingMessages}
+            readOnly={session?.status === 'ended'}
+            socketConnected={socketConnected}
+          />
         </aside>
       </div>
     </div>
   );
 }
 
-function ParticipantRow({ name, role }) {
+function ParticipantRow({ name, role, online }) {
   return (
     <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 dark:bg-[#252532]">
       <div className="flex items-center gap-2.5">
-        <CharAvatar fullName={name} width="w-8" height="h-8" style="text-xs" />
+        <div className="relative">
+          <CharAvatar fullName={name} width="w-8" height="h-8" style="text-xs" />
+          <span
+            title={online ? 'Online in room' : 'Offline'}
+            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#252532] ${
+              online ? 'bg-emerald-500' : 'bg-slate-400'
+            }`}
+          />
+        </div>
         <span className="text-sm font-medium text-slate-900 dark:text-white">{name}</span>
       </div>
       <span className="px-2 py-0.5 text-[11px] font-medium rounded-full capitalize bg-purple-100 text-[#875cf5] dark:bg-[#2a2040] dark:text-purple-300">

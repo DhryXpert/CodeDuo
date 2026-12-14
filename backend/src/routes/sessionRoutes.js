@@ -337,4 +337,49 @@ router.patch('/:roomCode/end', requireRole('mentor'), async (req, res) => {
   }
 });
 
+/**
+ * GET /api/sessions/:roomCode/messages
+ * Fetch chat & system message history for a session (participants only).
+ */
+router.get('/:roomCode/messages', async (req, res) => {
+  try {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+
+    const { data: session, error: sessionError } = await supabaseAdmin
+      .from('sessions')
+      .select('id, mentor_id, student_id')
+      .eq('room_code', roomCode)
+      .maybeSingle();
+
+    if (sessionError) {
+      return res.status(500).json({ message: 'Failed to load session', error: sessionError.message });
+    }
+
+    if (!session) {
+      return res.status(404).json({ message: 'Session not found' });
+    }
+
+    const isParticipant =
+      session.mentor_id === req.user.id || session.student_id === req.user.id;
+
+    if (!isParticipant) {
+      return res.status(403).json({ message: 'Unauthorized to view session messages' });
+    }
+
+    const { data: messages, error: messagesError } = await supabaseAdmin
+      .from('messages')
+      .select('id, session_id, sender_id, sender_name, sender_role, content, message_type, created_at')
+      .eq('session_id', session.id)
+      .order('created_at', { ascending: true });
+
+    if (messagesError) {
+      return res.status(500).json({ message: 'Failed to load messages', error: messagesError.message });
+    }
+
+    return res.json({ messages: messages || [] });
+  } catch (err) {
+    return res.status(500).json({ message: 'Server error', error: err.message });
+  }
+});
+
 export default router;

@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import authRoutes from './routes/authRoutes.js';
 import sessionRoutes from './routes/sessionRoutes.js';
 import { verifySocketJwt } from './middleware/socketAuthMiddleware.js';
+import { registerSessionSockets } from './sockets/sessionSocket.js';
 
 dotenv.config();
 
@@ -42,14 +43,7 @@ const io = new Server(httpServer, {
 });
 
 io.use(verifySocketJwt);
-
-io.on('connection', (socket) => {
-  console.log(`Socket connected: ${socket.id} (${socket.user?.email} - ${socket.user?.role})`);
-
-  socket.on('disconnect', () => {
-    console.log(`Socket disconnected: ${socket.id}`);
-  });
-});
+registerSessionSockets(io);
 
 const PORT = process.env.PORT || 5000;
 httpServer.listen(PORT, () => {
