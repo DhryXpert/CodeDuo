@@ -3,6 +3,8 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
+import authRoutes from './routes/authRoutes.js';
+import { verifySocketJwt } from './middleware/socketAuthMiddleware.js';
 
 dotenv.config();
 
@@ -19,14 +21,6 @@ app.use(
 );
 app.use(express.json());
 
-const io = new Server(httpServer, {
-  cors: {
-    origin: clientUrl,
-    methods: ['GET', 'POST'],
-    credentials: true,
-  },
-});
-
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -35,8 +29,20 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.use('/api/auth', authRoutes);
+
+const io = new Server(httpServer, {
+  cors: {
+    origin: clientUrl,
+    methods: ['GET', 'POST'],
+    credentials: true,
+  },
+});
+
+io.use(verifySocketJwt);
+
 io.on('connection', (socket) => {
-  console.log(`Socket connected: ${socket.id}`);
+  console.log(`Socket connected: ${socket.id} (${socket.user?.email} - ${socket.user?.role})`);
 
   socket.on('disconnect', () => {
     console.log(`Socket disconnected: ${socket.id}`);

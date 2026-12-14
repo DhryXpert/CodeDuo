@@ -1,15 +1,34 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
+import { ThemeProvider } from './context/ThemeContext';
+import { UserProvider } from './context/UserContext';
+import ProtectedRoute from './components/ProtectedRoute';
+import Login from './pages/Auth/Login';
+import SignUp from './pages/Auth/SignUp';
+import Home from './pages/Dashboard/Home';
+
 export default function App() {
   return (
-    <div className="min-h-screen flex items-center justify-center p-6">
-      <div className="card max-w-md w-full text-center space-y-3">
-        <span className="inline-block px-3 py-1 text-xs font-medium rounded-full bg-purple-100 text-[#875cf5]">
-          CodeDuo
-        </span>
-        <h1 className="text-2xl font-semibold">1-on-1 Mentor–Student Platform</h1>
-        <p className="text-sm text-slate-500">
-          Monorepo scaffold is ready. Next up: Supabase Auth &amp; Role-based Dashboard.
-        </p>
-      </div>
-    </div>
+    <ThemeProvider>
+      <UserProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<SignUp />} />
+            <Route
+              path="/dashboard"
+              element={
+                <ProtectedRoute>
+                  <Home />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </BrowserRouter>
+        <Toaster toastOptions={{ style: { fontSize: '13px' } }} />
+      </UserProvider>
+    </ThemeProvider>
   );
 }
