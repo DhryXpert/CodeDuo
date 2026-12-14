@@ -1,0 +1,20 @@
+{
+  "name": "codeduo-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend server for CodeDuo 1-on-1 Mentor-Student Platform",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jose": "^5.9.6",
+    "socket.io": "^4.8.1"
+  }
+}

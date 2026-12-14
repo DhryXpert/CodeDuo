@@ -1,0 +1,19 @@
+Docs/TODO.md
+Reference
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.vite/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
