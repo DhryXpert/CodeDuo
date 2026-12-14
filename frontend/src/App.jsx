@@ -6,6 +6,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Login from './pages/Auth/Login';
 import SignUp from './pages/Auth/SignUp';
 import Home from './pages/Dashboard/Home';
+import SessionRoom from './pages/Session/SessionRoom';
 
 export default function App() {
   return (
@@ -21,6 +22,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <Home />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/session/:roomCode"
+              element={
+                <ProtectedRoute>
+                  <SessionRoom />
                 </ProtectedRoute>
               }
             />

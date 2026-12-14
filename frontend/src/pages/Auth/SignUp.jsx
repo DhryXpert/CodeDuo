@@ -14,12 +14,39 @@ export default function SignUp() {
   const [role, setRole] = useState('student');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [confirmationEmail, setConfirmationEmail] = useState('');
 
   const navigate = useNavigate();
   const { user, fetchUserProfile } = useUser();
 
   if (user) {
     return <Navigate to="/dashboard" replace />;
+  }
+
+  if (confirmationEmail) {
+    return (
+      <AuthLayout>
+        <div className="card space-y-4">
+          <span className="inline-block px-3 py-1 text-xs font-medium rounded-full bg-purple-100 text-[#875cf5] dark:bg-[#2a2040] dark:text-purple-300">
+            Email Verification Required
+          </span>
+          <h3 className="text-xl font-semibold text-slate-900 dark:text-white">
+            Check your email for confirmation link
+          </h3>
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+            We sent a verification link to <span className="font-medium text-slate-900 dark:text-white">{confirmationEmail}</span>.
+            Please confirm your email address, then sign in to access your {role} dashboard.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="btn-primary"
+          >
+            Go to Login
+          </button>
+        </div>
+      </AuthLayout>
+    );
   }
 
   const handleSignUp = async (e) => {
@@ -61,8 +88,8 @@ export default function SignUp() {
       }
 
       if (!data.session) {
-        toast.success('Account created! Please check your email to confirm before logging in.');
-        navigate('/login');
+        setConfirmationEmail(email.trim());
+        toast.success('Check your email for the confirmation link!');
         return;
       }
 
