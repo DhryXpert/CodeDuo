@@ -308,6 +308,68 @@ export function registerSessionSockets(io) {
       await handleLeaveRoom(io, socket, roomCode);
     });
 
+    // ── WebRTC 1-on-1 Signaling Events ──
+    socket.on('webrtc-ready', ({ roomCode: rawRoomCode } = {}) => {
+      const roomCode = normalizeRoomCode(rawRoomCode || socket.data.roomCode);
+      if (!roomCode || socket.data.roomCode !== roomCode) return;
+
+      socket.to(roomCode).emit('webrtc-ready', {
+        userId: socket.user.id,
+        role: socket.user.role,
+        fullName: socket.user.full_name,
+      });
+    });
+
+    socket.on('webrtc-offer', ({ roomCode: rawRoomCode, offer } = {}) => {
+      const roomCode = normalizeRoomCode(rawRoomCode || socket.data.roomCode);
+      if (!roomCode || socket.data.roomCode !== roomCode || !offer) return;
+
+      socket.to(roomCode).emit('webrtc-offer', {
+        offer,
+        senderId: socket.user.id,
+      });
+    });
+
+    socket.on('webrtc-answer', ({ roomCode: rawRoomCode, answer } = {}) => {
+      const roomCode = normalizeRoomCode(rawRoomCode || socket.data.roomCode);
+      if (!roomCode || socket.data.roomCode !== roomCode || !answer) return;
+
+      socket.to(roomCode).emit('webrtc-answer', {
+        answer,
+        senderId: socket.user.id,
+      });
+    });
+
+    socket.on('webrtc-ice-candidate', ({ roomCode: rawRoomCode, candidate } = {}) => {
+      const roomCode = normalizeRoomCode(rawRoomCode || socket.data.roomCode);
+      if (!roomCode || socket.data.roomCode !== roomCode || !candidate) return;
+
+      socket.to(roomCode).emit('webrtc-ice-candidate', {
+        candidate,
+        senderId: socket.user.id,
+      });
+    });
+
+    socket.on('media-state-change', ({ roomCode: rawRoomCode, audioEnabled, videoEnabled } = {}) => {
+      const roomCode = normalizeRoomCode(rawRoomCode || socket.data.roomCode);
+      if (!roomCode || socket.data.roomCode !== roomCode) return;
+
+      socket.to(roomCode).emit('media-state-change', {
+        userId: socket.user.id,
+        audioEnabled: Boolean(audioEnabled),
+        videoEnabled: Boolean(videoEnabled),
+      });
+    });
+
+    socket.on('webrtc-leave', ({ roomCode: rawRoomCode } = {}) => {
+      const roomCode = normalizeRoomCode(rawRoomCode || socket.data.roomCode);
+      if (!roomCode || socket.data.roomCode !== roomCode) return;
+
+      socket.to(roomCode).emit('webrtc-leave', {
+        userId: socket.user.id,
+      });
+    });
+
     socket.on('disconnect', async () => {
       if (socket.data.roomCode) {
         await handleLeaveRoom(io, socket, socket.data.roomCode);

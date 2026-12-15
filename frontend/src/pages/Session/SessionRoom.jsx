@@ -7,12 +7,12 @@ import {
   LuPlay,
   LuSquare,
   LuUsers,
-  LuVideo,
 } from 'react-icons/lu';
 import ThemeToggle from '../../components/ThemeToggle';
 import CharAvatar from '../../components/Cards/CharAvatar';
 import SharedCodeEditor from '../../components/Editor/SharedCodeEditor';
 import SessionChatPanel from '../../components/Chat/SessionChatPanel';
+import VideoCallPanel from '../../components/Video/VideoCallPanel';
 import { useUser } from '../../context/UserContext';
 import { createAuthenticatedSocket } from '../../lib/socket';
 import axiosInstance from '../../utils/axiosInstance';
@@ -36,6 +36,7 @@ export default function SessionRoom() {
 
   const [code, setCode] = useState('');
   const [language, setLanguage] = useState('javascript');
+  const [socket, setSocket] = useState(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [onlineParticipants, setOnlineParticipants] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -145,6 +146,7 @@ export default function SessionRoom() {
       }
 
       socketRef.current = socketInstance;
+      setSocket(socketInstance);
 
       socketInstance.on('connect', () => {
         setSocketConnected(true);
@@ -231,6 +233,7 @@ export default function SessionRoom() {
         socketInstance.disconnect();
       }
       socketRef.current = null;
+      setSocket(null);
       setSocketConnected(false);
     };
   }, [session?.room_code, user?.id]);
@@ -453,16 +456,15 @@ export default function SessionRoom() {
             </div>
           </div>
 
-          {/* Video Placeholder (Phase 6) */}
-          <div className="card text-center py-8 space-y-2">
-            <LuVideo className="text-3xl text-[#875cf5] mx-auto" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              1-on-1 Video Call (Phase 6)
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              WebRTC audio/video controls will appear here.
-            </p>
-          </div>
+          {/* 1-on-1 WebRTC Video Call */}
+          <VideoCallPanel
+            socket={socket}
+            roomCode={session?.room_code}
+            userRole={user?.role}
+            userName={user?.full_name}
+            peerName={isMentor ? session?.student?.full_name || 'Student' : session?.mentor?.full_name || 'Mentor'}
+            readOnly={session?.status === 'ended'}
+          />
 
           {/* Session Chat Panel */}
           <SessionChatPanel
