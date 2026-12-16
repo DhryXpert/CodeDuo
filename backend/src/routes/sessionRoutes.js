@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { supabaseAdmin } from '../config/supabase.js';
 import { requireRole, verifySupabaseJwt } from '../middleware/authMiddleware.js';
+import { markRoomEnded, markRoomStarted } from '../sockets/sessionSocket.js';
 
 const router = Router();
 
@@ -233,6 +234,10 @@ router.post('/:roomCode/join', async (req, res) => {
       return res.status(500).json({ message: 'Failed to join session', error: updateError.message });
     }
 
+    if (session.status === 'waiting') {
+      await markRoomStarted(req.app.get('io'), roomCode, updatedSession);
+    }
+
     return res.json({ session: updatedSession });
   } catch (err) {
     return res.status(500).json({ message: 'Server error', error: err.message });
@@ -284,6 +289,8 @@ router.patch('/:roomCode/start', requireRole('mentor'), async (req, res) => {
       return res.status(500).json({ message: 'Failed to start session', error: updateError.message });
     }
 
+    await markRoomStarted(req.app.get('io'), roomCode, updatedSession);
+
     return res.json({ session: updatedSession });
   } catch (err) {
     return res.status(500).json({ message: 'Server error', error: err.message });
@@ -330,6 +337,8 @@ router.patch('/:roomCode/end', requireRole('mentor'), async (req, res) => {
     if (updateError) {
       return res.status(500).json({ message: 'Failed to end session', error: updateError.message });
     }
+
+    await markRoomEnded(req.app.get('io'), roomCode, updatedSession);
 
     return res.json({ session: updatedSession });
   } catch (err) {

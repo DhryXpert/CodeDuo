@@ -44,6 +44,7 @@ const io = new Server(httpServer, {
 
 io.use(verifySocketJwt);
 registerSessionSockets(io);
+app.set('io', io);
 
 const PORT = process.env.PORT || 5000;
 httpServer.listen(PORT, () => {

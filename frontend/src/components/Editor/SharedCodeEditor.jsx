@@ -92,7 +92,7 @@ export default function SharedCodeEditor({
   };
 
   return (
-    <section className="card p-0 overflow-hidden flex flex-col min-h-[540px]">
+    <section className="card p-0 overflow-hidden flex flex-col h-full min-h-[480px]">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-gray-200/70 dark:border-slate-800">
         <div className="flex items-center gap-3">

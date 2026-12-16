@@ -319,6 +319,18 @@ export default function VideoCallPanel({
       closePeerConnection();
     };
 
+    const onSocketReconnect = () => {
+      if (inCallRef.current && roomCode) {
+        socket.emit('webrtc-ready', { roomCode });
+        socket.emit('media-state-change', {
+          roomCode,
+          audioEnabled: Boolean(localStreamRef.current?.getAudioTracks().some((t) => t.enabled)),
+          videoEnabled: Boolean(localStreamRef.current?.getVideoTracks().some((t) => t.enabled)),
+        });
+      }
+    };
+
+    socket.on('connect', onSocketReconnect);
     socket.on('webrtc-ready', onReady);
     socket.on('webrtc-offer', onOffer);
     socket.on('webrtc-answer', onAnswer);
@@ -328,6 +340,7 @@ export default function VideoCallPanel({
     socket.on('participant-left', onParticipantLeft);
 
     return () => {
+      socket.off('connect', onSocketReconnect);
       socket.off('webrtc-ready', onReady);
       socket.off('webrtc-offer', onOffer);
       socket.off('webrtc-answer', onAnswer);

@@ -4,6 +4,8 @@ import { supabaseAdmin } from '../config/supabase.js';
 const roomStates = new Map();
 
 const PERSIST_DEBOUNCE_MS = 2000;
+const IDLE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const IDLE_TIMEOUT_MS = Number(process.env.SESSION_IDLE_TIMEOUT_MS) || 2 * 60 * 60 * 1000;
 
 function normalizeRoomCode(code = '') {
   return code.trim().toUpperCase();
@@ -127,7 +129,80 @@ async function handleLeaveRoom(io, socket, roomCode) {
   }
 }
 
+export async function markRoomStarted(io, roomCode, session) {
+  const normalized = normalizeRoomCode(roomCode);
+  const state = roomStates.get(normalized);
+  if (state) {
+    state.status = 'active';
+  }
+  io?.to(normalized).emit('session-started', { session });
+}
+
+export async function markRoomEnded(io, roomCode, session, reason = 'Mentor ended the session') {
+  const normalized = normalizeRoomCode(roomCode);
+  const state = roomStates.get(normalized);
+  if (state) {
+    await persistRoomState(normalized);
+    state.status = 'ended';
+  }
+
+  if (session?.id) {
+    await emitSystemMessage(io, normalized, session.id, reason);
+  }
+
+  io?.to(normalized).emit('session-ended', { session, reason });
+
+  if (state) {
+    if (state.saveTimer) clearTimeout(state.saveTimer);
+    roomStates.delete(normalized);
+  }
+}
+
+async function cleanupIdleSessions(io) {
+  try {
+    const cutoffIso = new Date(Date.now() - IDLE_TIMEOUT_MS).toISOString();
+    const { data: staleSessions, error } = await supabaseAdmin
+      .from('sessions')
+      .select('id, room_code, status, updated_at')
+      .in('status', ['waiting', 'active'])
+      .lt('updated_at', cutoffIso);
+
+    if (error || !staleSessions?.length) return;
+
+    for (const stale of staleSessions) {
+      const normalized = normalizeRoomCode(stale.room_code);
+      const state = roomStates.get(normalized);
+      // Do not close rooms that currently have connected participants
+      if (state && state.participants.size > 0) continue;
+
+      const nowIso = new Date().toISOString();
+      const { data: updated } = await supabaseAdmin
+        .from('sessions')
+        .update({
+          status: 'ended',
+          ended_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq('id', stale.id)
+        .in('status', ['waiting', 'active'])
+        .select('id, room_code, status, ended_at')
+        .maybeSingle();
+
+      if (updated) {
+        await markRoomEnded(io, normalized, updated, 'Session ended automatically due to inactivity');
+      }
+    }
+  } catch (err) {
+    console.error('Idle session cleanup error:', err.message);
+  }
+}
+
 export function registerSessionSockets(io) {
+  const cleanupTimer = setInterval(() => {
+    cleanupIdleSessions(io);
+  }, IDLE_CHECK_INTERVAL_MS);
+  cleanupTimer.unref?.();
+
   io.on('connection', (socket) => {
     socket.on('join-session', async ({ roomCode: rawRoomCode } = {}) => {
       try {

@@ -7,9 +7,12 @@ import {
   LuPlay,
   LuSquare,
   LuUsers,
+  LuWifi,
+  LuWifiOff,
 } from 'react-icons/lu';
 import ThemeToggle from '../../components/ThemeToggle';
 import CharAvatar from '../../components/Cards/CharAvatar';
+import Modal from '../../components/Modal';
 import SharedCodeEditor from '../../components/Editor/SharedCodeEditor';
 import SessionChatPanel from '../../components/Chat/SessionChatPanel';
 import VideoCallPanel from '../../components/Video/VideoCallPanel';
@@ -38,9 +41,12 @@ export default function SessionRoom() {
   const [language, setLanguage] = useState('javascript');
   const [socket, setSocket] = useState(null);
   const [socketConnected, setSocketConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [onlineParticipants, setOnlineParticipants] = useState([]);
   const [messages, setMessages] = useState([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
+
+  const [endedSummary, setEndedSummary] = useState(null);
 
   const socketRef = useRef(null);
   const isRemoteUpdateRef = useRef(false);
@@ -49,6 +55,27 @@ export default function SessionRoom() {
   useEffect(() => {
     latestCodeRef.current = code;
   }, [code]);
+
+  const fetchChatHistory = useCallback(async (codeToLoad) => {
+    if (!codeToLoad) return;
+    try {
+      setLoadingMessages(true);
+      const res = await axiosInstance.get(API_PATHS.SESSIONS.MESSAGES(codeToLoad));
+      const fetched = res.data?.messages || [];
+      setMessages((prev) => {
+        const map = new Map();
+        for (const m of fetched) map.set(m.id, m);
+        for (const m of prev) map.set(m.id, m);
+        return Array.from(map.values()).sort(
+          (a, b) => new Date(a.created_at) - new Date(b.created_at)
+        );
+      });
+    } catch {
+      // Ignore silent history fetch errors if unauthorized
+    } finally {
+      setLoadingMessages(false);
+    }
+  }, []);
 
   const loadSession = useCallback(async () => {
     try {
@@ -102,36 +129,10 @@ export default function SessionRoom() {
   // Hydrate persisted chat history on join / refresh
   useEffect(() => {
     if (!session?.room_code) return;
+    fetchChatHistory(session.room_code);
+  }, [session?.room_code, fetchChatHistory]);
 
-    let active = true;
-    const loadMessages = async () => {
-      try {
-        setLoadingMessages(true);
-        const res = await axiosInstance.get(API_PATHS.SESSIONS.MESSAGES(session.room_code));
-        if (!active) return;
-        const fetched = res.data?.messages || [];
-        setMessages((prev) => {
-          const map = new Map();
-          for (const m of fetched) map.set(m.id, m);
-          for (const m of prev) map.set(m.id, m);
-          return Array.from(map.values()).sort(
-            (a, b) => new Date(a.created_at) - new Date(b.created_at)
-          );
-        });
-      } catch {
-        // Ignore silent history fetch errors if unauthorized
-      } finally {
-        if (active) setLoadingMessages(false);
-      }
-    };
-
-    loadMessages();
-    return () => {
-      active = false;
-    };
-  }, [session?.room_code]);
-
-  // Connect Socket.io for real-time code & language sync once session is loaded
+  // Connect Socket.io for real-time code, chat, signaling & lifecycle events
   useEffect(() => {
     if (!session?.room_code) return;
 
@@ -150,11 +151,18 @@ export default function SessionRoom() {
 
       socketInstance.on('connect', () => {
         setSocketConnected(true);
+        setReconnecting(false);
         socketInstance.emit('join-session', { roomCode: session.room_code });
+        fetchChatHistory(session.room_code);
       });
 
       socketInstance.on('disconnect', () => {
         setSocketConnected(false);
+        setReconnecting(true);
+      });
+
+      socketInstance.io.on('reconnect_attempt', () => {
+        setReconnecting(true);
       });
 
       socketInstance.on('sync-initial-state', (payload) => {
@@ -164,6 +172,9 @@ export default function SessionRoom() {
         }
         if (payload?.language) {
           setLanguage(payload.language);
+        }
+        if (payload?.status) {
+          setSession((prev) => (prev ? { ...prev, status: payload.status } : prev));
         }
         if (Array.isArray(payload?.participants)) {
           setOnlineParticipants(payload.participants);
@@ -190,7 +201,6 @@ export default function SessionRoom() {
         }
         if (joinedUser?.id && joinedUser.id !== user?.id) {
           toast.success(`${joinedUser.full_name} joined the room`);
-          // Re-fetch session metadata in case student just joined
           axiosInstance
             .get(API_PATHS.SESSIONS.BY_CODE(session.room_code))
             .then((res) => {
@@ -207,6 +217,25 @@ export default function SessionRoom() {
         if (leftUser?.id && leftUser.id !== user?.id) {
           toast(`${leftUser.full_name} left the room`);
         }
+      });
+
+      socketInstance.on('session-started', ({ session: updatedSession }) => {
+        if (updatedSession) {
+          setSession((prev) => ({ ...(prev || {}), ...updatedSession }));
+        }
+      });
+
+      socketInstance.on('session-ended', ({ session: endedSession, reason }) => {
+        setSession((prev) => ({
+          ...(prev || {}),
+          ...(endedSession || {}),
+          status: 'ended',
+        }));
+        setEndedSummary({
+          reason: reason || 'Mentor ended the session',
+          endedAt: endedSession?.ended_at || new Date().toISOString(),
+        });
+        toast(reason || 'Session has ended');
       });
 
       socketInstance.on('session-error', ({ message }) => {
@@ -235,8 +264,9 @@ export default function SessionRoom() {
       socketRef.current = null;
       setSocket(null);
       setSocketConnected(false);
+      setReconnecting(false);
     };
-  }, [session?.room_code, user?.id]);
+  }, [session?.room_code, user?.id, fetchChatHistory]);
 
   const handleLocalCodeChange = (nextCode) => {
     setCode(nextCode);
@@ -294,7 +324,12 @@ export default function SessionRoom() {
     setUpdatingStatus(true);
     try {
       const res = await axiosInstance.patch(API_PATHS.SESSIONS.END(session.room_code));
-      setSession(res.data?.session);
+      const updated = res.data?.session;
+      setSession(updated);
+      setEndedSummary({
+        reason: 'Mentor ended the session',
+        endedAt: updated?.ended_at || new Date().toISOString(),
+      });
       toast.success('Session ended');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not end session');
@@ -337,11 +372,40 @@ export default function SessionRoom() {
 
   const isMentor = user?.id === session?.mentor_id;
   const onlineIds = new Set(onlineParticipants.map((p) => p.id));
+  const peerId = isMentor ? session?.student_id : session?.mentor_id;
+  const peerOnline = Boolean(peerId && onlineIds.has(peerId));
+
+  // Connection status badge: Connected / Reconnecting / Peer Offline / Ended
+  let connectionBadge = {
+    label: 'Peer Offline',
+    style: 'bg-slate-100 text-slate-600 dark:bg-[#252532] dark:text-slate-300',
+    icon: <LuWifi size={12} />,
+  };
+
+  if (session?.status === 'ended') {
+    connectionBadge = {
+      label: 'Ended',
+      style: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+      icon: <LuWifiOff size={12} />,
+    };
+  } else if (!socketConnected || reconnecting) {
+    connectionBadge = {
+      label: 'Reconnecting...',
+      style: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 animate-pulse',
+      icon: <LuWifiOff size={12} />,
+    };
+  } else if (peerOnline) {
+    connectionBadge = {
+      label: 'Connected',
+      style: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
+      icon: <LuWifi size={12} />,
+    };
+  }
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen lg:h-screen flex flex-col">
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#1a1a24] border-b border-gray-200/70 dark:border-slate-800 px-5 py-3.5 sticky top-0 z-30">
+      <header className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#1a1a24] border-b border-gray-200/70 dark:border-slate-800 px-5 py-3 sticky top-0 z-30 shrink-0">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -353,7 +417,7 @@ export default function SessionRoom() {
           </button>
 
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-semibold text-slate-900 dark:text-white">
                 {session?.title}
               </h1>
@@ -363,6 +427,12 @@ export default function SessionRoom() {
                 }`}
               >
                 {session?.status}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded-full ${connectionBadge.style}`}
+              >
+                {connectionBadge.icon}
+                <span>{connectionBadge.label}</span>
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -412,10 +482,10 @@ export default function SessionRoom() {
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <div className="flex-1 p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Shared Monaco Code Editor */}
-        <div className="lg:col-span-8">
+      {/* Responsive Split-Pane Workspace */}
+      <div className="flex-1 lg:overflow-hidden p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5">
+        {/* Left Pane: Shared Monaco Code Editor */}
+        <div className="lg:col-span-8 lg:h-full min-h-[480px]">
           <SharedCodeEditor
             code={code}
             language={language}
@@ -427,16 +497,16 @@ export default function SessionRoom() {
           />
         </div>
 
-        {/* Right Sidebar: Participants + Video + Chat Shells */}
-        <aside className="lg:col-span-4 space-y-5">
+        {/* Right Pane: Participants + 1-on-1 Video Call + Session Chat */}
+        <aside className="lg:col-span-4 lg:h-full lg:overflow-y-auto space-y-4 pr-0.5">
           {/* 1-on-1 Participants */}
-          <div className="card space-y-3">
+          <div className="card space-y-3 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
               <LuUsers className="text-[#875cf5]" />
               <span>1-on-1 Participants</span>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <ParticipantRow
                 name={session?.mentor?.full_name || 'Mentor'}
                 role="mentor"
@@ -449,7 +519,7 @@ export default function SessionRoom() {
                   online={onlineIds.has(session?.student_id)}
                 />
               ) : (
-                <div className="p-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 text-center">
+                <div className="p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 text-center">
                   Waiting for student to join via invite link...
                 </div>
               )}
@@ -462,7 +532,11 @@ export default function SessionRoom() {
             roomCode={session?.room_code}
             userRole={user?.role}
             userName={user?.full_name}
-            peerName={isMentor ? session?.student?.full_name || 'Student' : session?.mentor?.full_name || 'Mentor'}
+            peerName={
+              isMentor
+                ? session?.student?.full_name || 'Student'
+                : session?.mentor?.full_name || 'Mentor'
+            }
             readOnly={session?.status === 'ended'}
           />
 
@@ -477,13 +551,57 @@ export default function SessionRoom() {
           />
         </aside>
       </div>
+
+      {/* Session Ended Summary Modal */}
+      <Modal
+        isOpen={Boolean(endedSummary)}
+        onClose={() => setEndedSummary(null)}
+        title="Session Ended"
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#252532] space-y-1.5 text-sm">
+            <p className="font-medium text-slate-900 dark:text-white">{session?.title}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{endedSummary?.reason}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Mentor: <span className="font-medium">{session?.mentor?.full_name}</span>
+              {session?.student?.full_name && (
+                <>
+                  {' · '}Student: <span className="font-medium">{session.student.full_name}</span>
+                </>
+              )}
+            </p>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Code editing, chat, and video calling are now locked in read-only mode. You can stay to
+            copy the final code or return to your dashboard.
+          </p>
+
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setEndedSummary(null)}
+              className="px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#252532] cursor-pointer"
+            >
+              Review Read-Only
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard')}
+              className="px-4 py-2 text-xs font-medium rounded-lg bg-[#875cf5] text-white hover:bg-[#7546eb] cursor-pointer"
+            >
+              Return to Dashboard
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
 
 function ParticipantRow({ name, role, online }) {
   return (
-    <div className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 dark:bg-[#252532]">
+    <div className="flex items-center justify-between p-2 rounded-lg bg-slate-50 dark:bg-[#252532]">
       <div className="flex items-center gap-2.5">
         <div className="relative">
           <CharAvatar fullName={name} width="w-8" height="h-8" style="text-xs" />
