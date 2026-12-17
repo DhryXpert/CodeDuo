@@ -13,11 +13,21 @@ dotenv.config();
 const app = express();
 const httpServer = createServer(app);
 
-const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+function corsOrigin(origin, callback) {
+  if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
+    return callback(null, true);
+  }
+  return callback(new Error('Not allowed by CORS'));
+}
 
 app.use(
   cors({
-    origin: clientUrl,
+    origin: corsOrigin,
     credentials: true,
   })
 );
@@ -36,7 +46,7 @@ app.use('/api/sessions', sessionRoutes);
 
 const io = new Server(httpServer, {
   cors: {
-    origin: clientUrl,
+    origin: corsOrigin,
     methods: ['GET', 'POST'],
     credentials: true,
   },

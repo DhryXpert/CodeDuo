@@ -97,8 +97,10 @@ export default function SessionChatPanel({
           {/* Messages List */}
           <div className="h-72 overflow-y-auto p-4 space-y-3 bg-slate-50/50 dark:bg-[#14141c]">
             {loadingHistory ? (
-              <div className="h-full flex items-center justify-center">
-                <div className="w-6 h-6 border-2 border-purple-200 border-t-[#875cf5] rounded-full animate-spin" />
+              <div className="space-y-3 py-2 animate-pulse">
+                <div className="h-9 w-3/4 rounded-xl bg-slate-200 dark:bg-[#252532]" />
+                <div className="h-9 w-2/3 ml-auto rounded-xl bg-purple-200/70 dark:bg-[#2a2040]" />
+                <div className="h-9 w-4/5 rounded-xl bg-slate-200 dark:bg-[#252532]" />
               </div>
             ) : messages.length === 0 ? (
               <div className="h-full flex items-center justify-center text-center text-xs text-slate-400 dark:text-slate-500 px-4">

@@ -340,9 +340,25 @@ export default function SessionRoom() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3">
-        <div className="w-10 h-10 border-4 border-purple-200 border-t-[#875cf5] rounded-full animate-spin" />
-        <p className="text-sm text-slate-500 dark:text-slate-400">Loading session room...</p>
+      <div className="min-h-screen flex flex-col">
+        <div className="h-16 bg-white dark:bg-[#1a1a24] border-b border-gray-200/70 dark:border-slate-800 px-5 flex items-center justify-between animate-pulse">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-slate-200 dark:bg-[#252532]" />
+            <div className="space-y-1.5">
+              <div className="h-4 w-44 rounded bg-slate-200 dark:bg-[#252532]" />
+              <div className="h-3 w-32 rounded bg-slate-100 dark:bg-[#1f1f2c]" />
+            </div>
+          </div>
+          <div className="h-8 w-28 rounded-lg bg-slate-200 dark:bg-[#252532]" />
+        </div>
+        <div className="flex-1 p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 animate-pulse">
+          <div className="lg:col-span-8 rounded-xl bg-white dark:bg-[#1a1a24] border border-gray-200/70 dark:border-slate-800 min-h-[480px]" />
+          <div className="lg:col-span-4 space-y-4">
+            <div className="h-36 rounded-xl bg-white dark:bg-[#1a1a24] border border-gray-200/70 dark:border-slate-800" />
+            <div className="h-52 rounded-xl bg-white dark:bg-[#1a1a24] border border-gray-200/70 dark:border-slate-800" />
+            <div className="h-64 rounded-xl bg-white dark:bg-[#1a1a24] border border-gray-200/70 dark:border-slate-800" />
+          </div>
+        </div>
       </div>
     );
   }

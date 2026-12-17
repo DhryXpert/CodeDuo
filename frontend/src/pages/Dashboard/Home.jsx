@@ -229,14 +229,34 @@ export default function Home() {
           </div>
 
           {loading ? (
-            <div className="py-10 flex justify-center">
-              <div className="w-8 h-8 border-4 border-purple-200 border-t-[#875cf5] rounded-full animate-spin" />
+            <div className="space-y-4 py-2">
+              {[1, 2, 3].map((row) => (
+                <div
+                  key={row}
+                  className="animate-pulse flex flex-col md:flex-row md:items-center justify-between gap-4 py-3 border-b last:border-b-0 border-gray-200/70 dark:border-slate-800"
+                >
+                  <div className="space-y-2 flex-1">
+                    <div className="h-4 w-48 rounded bg-slate-200 dark:bg-[#252532]" />
+                    <div className="h-3 w-64 rounded bg-slate-100 dark:bg-[#1f1f2c]" />
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="h-7 w-20 rounded-lg bg-slate-200 dark:bg-[#252532]" />
+                    <div className="h-7 w-24 rounded-lg bg-slate-200 dark:bg-[#252532]" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : sessions.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-              {isMentor
-                ? 'No sessions found. Click "Create Session" to start your first 1-on-1 room.'
-                : 'No sessions yet. Enter a room code or invite link above to join one.'}
+            <div className="py-12 px-4 text-center space-y-2 rounded-xl bg-slate-50/70 dark:bg-[#14141c] border border-dashed border-slate-200 dark:border-slate-800">
+              <LuLayers className="text-3xl text-[#875cf5] mx-auto" />
+              <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                No sessions found
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isMentor
+                  ? 'Click "Create Session" to start your first 1-on-1 room.'
+                  : 'Enter a room code or invite link above to join one.'}
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-gray-200/70 dark:divide-slate-800">
