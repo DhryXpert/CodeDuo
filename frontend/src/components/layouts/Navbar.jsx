@@ -19,9 +19,11 @@ export default function Navbar({ activeMenu }) {
         </button>
 
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[#875cf5] text-white flex items-center justify-center font-bold text-base">
-            C
-          </div>
+          <img
+            src="/icons8-mentor-80.png"
+            alt="CodeDuo Logo"
+            className="w-8 h-8 rounded-lg object-contain bg-purple-50 dark:bg-[#252532] p-0.5 border border-purple-200/70 dark:border-slate-700"
+          />
           <h2 className="text-lg font-semibold text-slate-900 dark:text-white">CodeDuo</h2>
         </div>
       </div>

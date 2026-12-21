@@ -18,11 +18,18 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
   .map((origin) => origin.trim().replace(/\/$/, ''))
   .filter(Boolean);
 
+const isDev = process.env.NODE_ENV !== 'production';
+const localhostOriginRegex = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
 function corsOrigin(origin, callback) {
-  if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
+  if (!origin) {
     return callback(null, true);
   }
-  return callback(new Error('Not allowed by CORS'));
+  const normalized = origin.replace(/\/$/, '');
+  if (allowedOrigins.includes(normalized) || (isDev && localhostOriginRegex.test(normalized))) {
+    return callback(null, true);
+  }
+  return callback(null, false);
 }
 
 app.use(

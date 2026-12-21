@@ -7,9 +7,11 @@ export default function AuthLayout({ children }) {
       <div className="w-full md:w-[60vw] px-6 sm:px-12 pt-8 pb-12 flex flex-col">
         <div className="flex justify-between items-center mb-8">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#875cf5] text-white flex items-center justify-center font-bold text-lg shadow-md shadow-purple-500/20">
-              C
-            </div>
+            <img
+              src="/icons8-mentor-80.png"
+              alt="CodeDuo Logo"
+              className="w-9 h-9 rounded-xl object-contain bg-purple-50 dark:bg-[#252532] p-1 border border-purple-200/70 dark:border-slate-700"
+            />
             <h2 className="text-lg font-semibold text-slate-900 dark:text-white">CodeDuo</h2>
           </div>
           <ThemeToggle />
