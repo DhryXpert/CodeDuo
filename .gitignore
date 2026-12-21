@@ -18,3 +18,4 @@ build/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+Docs/Testing_and_Enhancement_Report.md
